@@ -1,35 +1,54 @@
-import Koa from 'koa';
-import Router from '@koa/router';
-import { getArtistWorks } from './bili.js';
+import Koa from "koa";
+import Router from "@koa/router";
+import { getArtistWorks } from "./bili.js";
 
 const app = new Koa();
 const router = new Router();
 
-app.use(router.routes());
-app.use(router.allowedMethods());
-
-router.get('/', async ctx => {
-    ctx.body = {
-        status: true,
-        message: 'deployed successfully',
-    };
+router.get("/", async (ctx) => {
+  ctx.body = {
+    status: true,
+    message: "deployed successfully",
+  };
 });
 
 router.get("/bili/:id", async (ctx) => {
-    const artistItem = {
-        id: ctx.params.id
+  const uid = String(ctx.params.id || "").trim();
+  if (!/^\d+$/.test(uid)) {
+    ctx.status = 400;
+    ctx.body = { error: "Invalid uid" };
+    return;
+  }
+
+  const pn = Number(ctx.query.pn || ctx.query.page || 1);
+  const ps = Number(ctx.query.ps || 30);
+  const bypassCache = ctx.query.refresh === "1" || ctx.query.refresh === "true";
+
+  try {
+    const result = await getArtistWorks({ id: uid }, pn, "main", {
+      ps,
+      bypassCache,
+    });
+    ctx.body = result;
+  } catch (error) {
+    console.error(`[biliapi] uid=${uid} failed:`, error?.message || error);
+    ctx.status = 502;
+    ctx.body = {
+      error: "Failed to fetch bilibili videos",
+      code: error?.biliCode ?? null,
+      message: error?.message || "Internal Server Error",
     };
-
-    try {
-        const result = await getArtistWorks(artistItem, 1, "main");
-        ctx.body = result;
-    } catch (error) {
-        ctx.status = 500;
-        ctx.body = { error: "Internal Server Error" };
-    }
+  }
 });
 
-app.listen(3000, () => {
-    console.log(`Deploy successfully!`);
-});
-export default app;
+app.use(router.routes());
+app.use(router.allowedMethods());
+
+if (!process.env.VERCEL) {
+  const port = Number(process.env.PORT || 3000);
+  app.listen(port, () => {
+    console.log(`biliapi listening on port ${port}`);
+  });
+}
+
+export default app.callback();
